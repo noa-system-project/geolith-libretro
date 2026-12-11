@@ -80,7 +80,10 @@ jobs:
         if: matrix.os == 'windows-x64'
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-mingw-w64-x86-64
+          # libchdr (CHD) includes the real zlib.h, and libretro/Makefile.common always links -lz.
+          # Use the MinGW zlib and keep it inside the DLL (static), like the buildbot nightly
+          # (its imports are only KERNEL32.dll and msvcrt.dll).
+          sudo apt-get install -y gcc-mingw-w64-x86-64 libz-mingw-w64-dev
 
       - name: Build
         working-directory: src
@@ -92,8 +95,9 @@ jobs:
           case "$OS_ID" in
             windows-x64)
               # platform=win falls through to the MinGW branch (the last else) of libretro/Makefile.
-              # The Makefile appends to LDFLAGS (+=), so pass the extra flag through the environment.
-              LDFLAGS=-Wl,--no-insert-timestamp make -C libretro -j"$(nproc)" platform=win CC=x86_64-w64-mingw32-gcc
+              # The Makefile appends to LDFLAGS (+=), so pass the extra flags through the environment.
+              # -static keeps zlib (and libgcc) inside the DLL.
+              LDFLAGS="-Wl,--no-insert-timestamp -static" make -C libretro -j"$(nproc)" platform=win CC=x86_64-w64-mingw32-gcc
               x86_64-w64-mingw32-strip --strip-unneeded "libretro/$FILE"
               ;;
             linux-x64)
@@ -144,7 +148,7 @@ jobs:
             windows-x64)
               imports=$(x86_64-w64-mingw32-objdump -p "$bin" | sed -n 's/^[[:space:]]*DLL Name: //p' | LC_ALL=C sort | tr '\n' ' ')
               {
-                echo "make: LDFLAGS=-Wl,--no-insert-timestamp make -C libretro platform=win CC=x86_64-w64-mingw32-gcc; x86_64-w64-mingw32-strip --strip-unneeded"
+                echo "make: LDFLAGS=\"-Wl,--no-insert-timestamp -static\" make -C libretro platform=win CC=x86_64-w64-mingw32-gcc; x86_64-w64-mingw32-strip --strip-unneeded (zlib: libz-mingw-w64-dev $(dpkg-query -W -f='${Version}' libz-mingw-w64-dev))"
                 echo "compiler: $(x86_64-w64-mingw32-gcc --version | head -n1)"
                 echo "dll_imports: $imports"
               } >> "$info"
